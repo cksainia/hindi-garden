@@ -23,9 +23,12 @@ Vanilla HTML/CSS/JS. **No build step, no framework, no bundler.** Edit files dir
 | `icon-192.png` `icon-512.png` `icon-180.png` | App icons (neon theme) |
 
 ## CRITICAL rules (read before editing)
-1. **Bump the service-worker cache version on EVERY change.** In `sw.js`:
-   `const CACHE="hindi-garden-vNN";` — increment `NN` or users keep the stale cached
-   copy and your change won't appear. (Current: **v39**.)
+1. **Bump the version on EVERY change — in TWO places, kept identical:** `const CACHE="hindi-garden-vNN";`
+   in `sw.js` AND `const APP_VERSION = "vNN";` in `index.html`. Increment `NN` or users keep the stale
+   cached copy. The smoke test asserts the two match, so CI fails if you bump only one. (Current: **v50**.)
+   `APP_VERSION` is shown on the landing page; `ensureFreshVersion()` fetches the deployed `sw.js` on
+   open + before each sync and force-reloads a stale instance to the current version (avoids a stale
+   build merging bad data into sync).
 2. **Never change the localStorage state key** `ariaHindiGarden_v1` (constant `SAVE_KEY`
    in `index.html`). It holds all of Aria's progress. `loadState()` does careful,
    additive migration — preserve that pattern; never wipe or rename fields.

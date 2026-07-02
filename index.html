@@ -487,6 +487,35 @@ let state = loadState();
 let muted = false;
 let currentUnit = null;
 
+/* ============ APP VERSION ============ */
+// Bump on EVERY deploy, together with CACHE in sw.js (the smoke test enforces they match).
+// Shown on the landing page; used to detect + auto-update stale instances before they sync.
+const APP_VERSION = "v50";
+try{ if(typeof window!=="undefined") window.APP_VERSION = APP_VERSION; }catch(e){}
+function appVerNum(){ const m=String(APP_VERSION).match(/(\d+)/); return m?parseInt(m[1],10):0; }
+// Fetch the version that is actually deployed (parse the SW's CACHE name from the network).
+async function fetchLiveVersion(){
+  try{ const r=await fetch("sw.js?v="+Date.now(), {cache:"no-store"}); if(!r.ok) return null;
+    const m=(await r.text()).match(/hindi-garden-v(\d+)/); return m?parseInt(m[1],10):null; }
+  catch(e){ return null; }
+}
+let _verCheckedAt=0;
+// If a NEWER version is live, force a one-time SW update + reload so this instance is current
+// BEFORE it syncs (prevents a stale build from writing/merging bad data). Returns true if fresh
+// (or offline/unknown — never blocks), false if it is reloading to update.
+async function ensureFreshVersion(force){
+  const now=Date.now();
+  if(!force && (now-_verCheckedAt)<60000) return true; // throttle repeated checks (e.g. per-sync)
+  _verCheckedAt=now;
+  const live=await fetchLiveVersion();
+  if(live==null || live<=appVerNum()) return true;     // up to date, or offline/edge-behind
+  const key="hg_updto_v"+live;                          // one reload per target version per tab
+  try{ if(sessionStorage.getItem(key)) return false; sessionStorage.setItem(key,"1"); }catch(e){}
+  try{ if('serviceWorker' in navigator){ const reg=await navigator.serviceWorker.getRegistration(); if(reg) await reg.update(); } }catch(e){}
+  try{ location.reload(); }catch(e){}
+  return false;
+}
+
 /* ============ DEVICE SYNC (Cloudflare Worker + KV) ============ */
 const SYNC_URL = "https://hindi-hop-sync.chitresh.workers.dev/";
 const SYNC_CODE_KEY = "hindiHopSyncCode";
@@ -1142,6 +1171,7 @@ $("welcomeBody").innerHTML=`
 <div><div class="hsN" style="color:var(--cyan)">${wl}</div><div class="hsL">Words learned</div></div>
 <div><div class="hsN" style="color:var(--gold)">${masteredW}</div><div class="hsL">Mastered 🌟</div></div>
 </div>
+<div style="font-size:10.5px;color:var(--muted);opacity:.7;font-weight:800;letter-spacing:.6px;margin-top:14px">🗡️ Hindi Slayer · ${APP_VERSION}</div>
 </div>
 </div>`;
 }
@@ -2241,6 +2271,7 @@ return out;
 }
 async function syncPull(){
 if(!syncCode) return false;
+if(!(await ensureFreshVersion())) return false; // stale instance is reloading to update first
 try{
 const r = await fetch(SYNC_URL+"?code="+encodeURIComponent(syncCode), {cache:"no-store"});
 if(!r.ok) return false;
@@ -2251,6 +2282,7 @@ return true;
 }
 async function syncPush(){
 if(!syncCode) return false;
+if(!(await ensureFreshVersion())) return false; // don't let a stale build write to sync; update first
 try{ await fetch(SYNC_URL+"?code="+encodeURIComponent(syncCode), {method:"POST", body: JSON.stringify(state)}); syncPushSummary(); return true; }
 catch(e){ return false; }
 }
@@ -2335,7 +2367,11 @@ let warmed=false;
 document.addEventListener("touchstart",()=>{ if(!warmed && 'speechSynthesis' in window){ const u=new SpeechSynthesisUtterance(" "); u.volume=0; speechSynthesis.speak(u); warmed=true; pickVoice(); } },{once:false});
 applySettings();
 showWelcome();
-if(syncCode){ syncPull().then(ok=>{ if(ok) showWelcome(); }); }
+// On every open: make sure this instance is the current version before it syncs. If a newer
+// version is live it reloads to update; otherwise it proceeds to pull remote progress.
+ensureFreshVersion(true).then(fresh=>{ if(!fresh) return; if(syncCode){ syncPull().then(ok=>{ if(ok) showWelcome(); }); } });
+// And re-check periodically so a long-open device also picks up a mid-session deploy.
+setInterval(()=>{ ensureFreshVersion(); }, 10*60*1000);
 </script>
 <script>
 if('serviceWorker' in navigator){

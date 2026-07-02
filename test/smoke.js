@@ -120,6 +120,13 @@ setTimeout(() => {
     check("roma() transliterates Devanagari to latin", /^[a-z ]+$/i.test(w.roma("मैं सेब खाती हूँ")));
   }
 
+  // --- App version is present and matches the service-worker CACHE version ---
+  const swText = fs.readFileSync(path.join(root, "sw.js"), "utf8");
+  const swVer = (swText.match(/hindi-garden-(v\d+)/) || [])[1];
+  check("APP_VERSION matches sw.js CACHE version (bump both together)",
+    typeof w.APP_VERSION === "string" && w.APP_VERSION === swVer,
+    "APP_VERSION=" + w.APP_VERSION + " sw=" + swVer);
+
   // --- External tracker contract ---
   check("buildSummary() runs", typeof w.buildSummary === "function" && !!w.buildSummary());
 
