@@ -532,6 +532,8 @@ if(!s.pathDone || typeof s.pathDone!=="object") s.pathDone = {};
 if(!s.achievements || typeof s.achievements!=="object") s.achievements = {};
 // which Culture Corner bites she's opened
 if(!s.cultureSeen || typeof s.cultureSeen!=="object") s.cultureSeen = {};
+// in-progress Daily Path (device-local resume point): {date, steps, idx, earned} or null
+if(typeof s.pathState==="undefined") s.pathState = null;
 // Migration: Level-2 romanization keys were normalized to lowercase. Re-key any
 // legacy capitalized word keys so existing progress is preserved, not orphaned.
 // Idempotent (lowercase keys are left untouched). Only word-keyed maps are touched.
@@ -989,44 +991,58 @@ ms.innerHTML=`<div class="prompt" style="margin-top:14px">🪔 Culture Corner</d
 show("menuScreen"); ms.scrollTop=0;
 if(c.hi) speak(c.hi);
 }
+// Is there an in-progress path from today we can resume?
+function pathResumable(){ const ps=state.pathState; return !!(ps && ps.date===todayKey() && Array.isArray(ps.steps) && ps.steps.length && ps.idx<ps.steps.length && !pathDoneToday()); }
+// Persist the path plan + position so progress survives navigation/reload (device-local).
+function savePathState(){ if(path&&path.active){ state.pathState={date:todayKey(), steps:path.steps, idx:path.idx, earned:path.earned}; saveState(); } }
+// Run a serialized step by type (steps are plain data so the whole path can be saved/resumed).
+function runStep(step){
+if(!step){ pathStepDone(0); return; }
+switch(step.type){
+case "review": startReview(step.mode, step.n||5); return;
+case "learn": UNITS.find(u=>u.id===step.topic) ? startActivity(step.topic,"learn",step.n||3) : pathStepDone(0); return;
+case "listen": UNITS.find(u=>u.id===step.topic) ? startActivity(step.topic,"listen",step.n||4) : pathStepDone(0); return;
+case "say": UNITS.find(u=>u.id===step.topic) ? startActivity(step.topic,"say",step.n||3) : pathStepDone(0); return;
+case "game": GAMES.find(g=>g.id===step.id) ? startGame(step.id) : pathStepDone(0); return;
+case "build": GRAMMAR.find(g=>g.id===step.id) ? startBuild(step.id) : pathStepDone(0); return;
+case "convo": CONVOS.find(c=>c.id===step.id) ? playConvo(step.id) : pathStepDone(0); return;
+case "story": STORIES.find(s=>s.id===step.id) ? openStory(step.id) : pathStepDone(0); return;
+case "culture": pathCulture(step.id); return;
+case "quiz": learnedWords().length>=4 ? startQuiz() : pathStepDone(0); return;
+default: pathStepDone(0);
+}
+}
 // Comprehensive ~20–30 min guided session across all learning categories, ending with the Daily Quiz.
 function startDailyPath(){
+// resume today's in-progress path from wherever she left off
+if(pathResumable()){ const ps=state.pathState; path={active:true, steps:ps.steps, idx:ps.idx||0, earned:ps.earned||0}; pathRun(); return; }
 const steps=[];
 const topics=pickLearnTopics(2), games=pickPathGames(2), convos=pickPathConvos(2);
 const stories=pickPathStories(1), grammar=pickPathGrammar(1), culture=pickPathCulture(1);
-// warm-up review (due words, else missed) — skipped gracefully if none
 const reviewMode = srsDuePool().length?'due':(Object.keys(state.missed||{}).length?'missed':null);
-if(reviewMode) steps.push({label:"Warm-up review", ico:"🔁", run:function(){ startReview(reviewMode,5); }});
-// words — learn topic A, then reinforce by ear
-if(topics[0]){ steps.push({label:"Learn new words", ico:"📖", run:function(){ startActivity(topics[0].id,"learn",3); }});
-  steps.push({label:"Listen & Find", ico:"👂", run:function(){ startActivity(topics[0].id,"listen",4); }}); }
-// grammar arena
-if(games[0]) steps.push({label:"Grammar game", ico:games[0].emoji, run:function(){ startGame(games[0].id); }});
-// sentence builder
-if(grammar[0]) steps.push({label:"Build sentences", ico:"✍️", run:function(){ startBuild(grammar[0].id); }});
-// words — learn topic B, then say them out loud
-if(topics[1]){ steps.push({label:"Learn more words", ico:"📚", run:function(){ startActivity(topics[1].id,"learn",3); }});
-  steps.push({label:"Say it out loud", ico:"🎤", run:function(){ startActivity(topics[1].id,"say",3); }}); }
-// conversation
-if(convos[0]) steps.push({label:"Act out a conversation", ico:"🎭", run:function(){ playConvo(convos[0].id); }});
-// second grammar game
-if(games[1]) steps.push({label:"Grammar game", ico:games[1].emoji, run:function(){ startGame(games[1].id); }});
-// story + comprehension
-if(stories[0]) steps.push({label:"Read a story", ico:"📚", run:function(){ openStory(stories[0].id); }});
-// culture corner
-if(culture[0]) steps.push({label:"Culture corner", ico:"🪔", run:function(){ pathCulture(culture[0].id); }});
-// one more conversation
-if(convos[1]) steps.push({label:"One more conversation", ico:"💬", run:function(){ playConvo(convos[1].id); }});
-// finish with the Daily Quiz (skipped gracefully if too few words learned yet)
-steps.push({label:"Daily Quiz", ico:"🎯", run:function(){ if(learnedWords().length>=4){ startQuiz(); } else { pathStepDone(0); } }});
+if(reviewMode) steps.push({type:"review", mode:reviewMode, n:5, label:"Warm-up review", ico:"🔁"});
+if(topics[0]){ steps.push({type:"learn", topic:topics[0].id, n:3, label:"Learn new words", ico:"📖"});
+  steps.push({type:"listen", topic:topics[0].id, n:4, label:"Listen & Find", ico:"👂"}); }
+if(games[0]) steps.push({type:"game", id:games[0].id, label:"Grammar game", ico:games[0].emoji});
+if(grammar[0]) steps.push({type:"build", id:grammar[0].id, label:"Build sentences", ico:"✍️"});
+if(topics[1]){ steps.push({type:"learn", topic:topics[1].id, n:3, label:"Learn more words", ico:"📚"});
+  steps.push({type:"say", topic:topics[1].id, n:3, label:"Say it out loud", ico:"🎤"}); }
+if(convos[0]) steps.push({type:"convo", id:convos[0].id, label:"Act out a conversation", ico:"🎭"});
+if(games[1]) steps.push({type:"game", id:games[1].id, label:"Grammar game", ico:games[1].emoji});
+if(stories[0]) steps.push({type:"story", id:stories[0].id, label:"Read a story", ico:"📚"});
+if(culture[0]) steps.push({type:"culture", id:culture[0].id, label:"Culture corner", ico:"🪔"});
+if(convos[1]) steps.push({type:"convo", id:convos[1].id, label:"One more conversation", ico:"💬"});
+steps.push({type:"quiz", label:"Daily Quiz", ico:"🎯"});
 path={active:true, steps, idx:0, earned:0};
+savePathState();
 pathRun();
 }
-function pathRun(){ const s=path.steps[path.idx]; s.run(); }
+function pathRun(){ runStep(path.steps[path.idx]); }
 function pathStepDone(earned){
 if(!path) return;
 path.earned += (earned||0);
 path.idx++;
+savePathState(); // persist progress after each completed step, so it survives navigation/reload
 if(path.idx>=path.steps.length){ finishPath(); return; }
 showPathStep();
 }
@@ -1046,7 +1062,7 @@ document.body.appendChild(ov);
 }
 function finishPath(){
 const earned=path.earned||0;
-state.pathDone=state.pathDone||{}; state.pathDone[todayKey()]=true; saveState();
+state.pathDone=state.pathDone||{}; state.pathDone[todayKey()]=true; state.pathState=null; saveState();
 path=null;
 checkAchievements();
 const li=levelInfo();
@@ -1196,8 +1212,13 @@ wotd.innerHTML=`<div class="tag">🌟 WORD OF THE DAY</div><div class="row"><spa
 wotd.onclick=()=>speak(w.hi);
 const ctas=$("hubCtas");
 const doneP=pathDoneToday();
+const resumeP=!doneP && pathResumable();
+const psS=state.pathState;
 const pc=document.createElement("button"); pc.type="button"; pc.className="pathCard"+(doneP?" done":"");
-pc.innerHTML=`<span class="pathIco">${doneP?'✅':'🗺️'}</span><span class="ctaText"><span class="ctaLab" style="color:var(--cyan)">Daily Path · ~20–30 min</span><span class="ctaMain">${doneP?"Today's path is done! 🎉":"Start today's guided session"}</span><span class="ctaSub">${doneP?"Come back tomorrow for a fresh path":"Learn · Listen · Speak · Build · Games · Story · Quiz"}</span></span><span class="ctaGo">${doneP?'↻':'▶'}</span>`;
+const lab = doneP ? "Daily Path · done" : (resumeP ? "Daily Path · resume" : "Daily Path · ~20–30 min");
+const main = doneP ? "Today's path is done! 🎉" : (resumeP ? "Resume today's path" : "Start today's guided session");
+const sub = doneP ? "Come back tomorrow for a fresh path" : (resumeP ? `Pick up at step ${(psS.idx||0)+1} of ${psS.steps.length} — your progress is saved` : "Learn · Listen · Speak · Build · Games · Story · Quiz");
+pc.innerHTML=`<span class="pathIco">${doneP?'✅':(resumeP?'⏳':'🗺️')}</span><span class="ctaText"><span class="ctaLab" style="color:var(--cyan)">${lab}</span><span class="ctaMain">${main}</span><span class="ctaSub">${sub}</span></span><span class="ctaGo">${doneP?'↻':'▶'}</span>`;
 pc.onclick=function(){ startDailyPath(); };
 ctas.appendChild(pc);
 const rec=recommendNext();
