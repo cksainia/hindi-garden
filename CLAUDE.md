@@ -60,7 +60,10 @@ Vanilla HTML/CSS/JS. **No build step, no framework, no bundler.** Edit files dir
 - Welcome hero → home hub (progress panel + 8 choice tiles) → category → unit → activity.
 - State shape (in `loadState()`): `done, log, seen, mastered, missed, wordLevel, seenDate,
   srs, quizzes, gameMiss, pathDone, achievements, cultureSeen, stars, speed, scriptMode,
-  muted, volume, plus, plusSince`.
+  muted, volume, plus, plusSince, pathState`.
+- **Daily Path resume:** steps are serialized data (`{type,...}`), so the plan + position
+  persist to `state.pathState` (device-local) after each step; `startDailyPath()` resumes
+  today's in-progress path, `finishPath()` clears it. `runStep()` dispatches by step type.
 - **Spaced repetition:** `state.srs` per word, `SRS_STEPS=[1,3,7,16,35]`.
 - **Levels:** `STARS_PER_LEVEL=12`; `levelInfo()` derives level/name/badge from stars.
 - **Skills:** `skillScores()` returns 8 derived 0–100 scores for the parent dashboard.
